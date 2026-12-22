@@ -6,7 +6,7 @@
      English / বাংলা / عربي with the invitation's own switcher. -->
 <html lang="en" translate="no" class="notranslate">
 <head>
-<meta charset="utf-8"><meta property="og:title" content="Fatima & Abdul Latif Wedding Invitation"><meta property="og:description" content="Friday 1 January 2027, 8:00 PM, Istirahat Fakhama Nizwa. Tap to open."><meta property="og:image" content="https://shalinaakther.github.io/fatima-abdul-latif-wedding-invitation/preview.jpg?v=8"><meta property="og:type" content="website">
+<meta charset="utf-8"><meta property="og:title" content="Fatima & Abdul Latif Wedding Invitation"><meta property="og:description" content="Friday 1 January 2027, 8:00 PM, Istirahat Fakhama Nizwa. Tap to open."><meta property="og:image" content="https://shalinaakther.github.io/fatima-abdul-latif-wedding-invitation/preview.jpg?v=9"><meta property="og:type" content="website">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -559,9 +559,11 @@ a{color:inherit;text-decoration:none}
 
   <canvas id="ambience" aria-hidden="true"></canvas>
   <!-- No src here: the script picks the copy this phone can play
-       (Ogg/Opus on Android, M4A then MP3 on iPhone), preloads it
-       unmuted and tries to play it automatically on load. -->
-  <audio id="song" preload="auto" autoplay playsinline webkit-playsinline></audio>
+       (Ogg/Opus on Android, M4A then MP3 on iPhone) and preloads
+       it silently. It must NOT play before the invite is opened:
+       no autoplay on load and no first-touch-anywhere start.
+       Only tapping the FA seal starts the music. -->
+  <audio id="song" preload="auto" playsinline webkit-playsinline></audio>
 
   <div class="lang-switch notranslate" translate="no" role="group" aria-label="Language">
     <button type="button" lang="en" data-lang="en" aria-pressed="true">EN</button>
@@ -713,19 +715,15 @@ if("IntersectionObserver" in window){
    Ogg). canPlayType picks only
    formats the guest's browser says it can play, and if one
    copy fails to load or stalls, the next copy is tried
-   automatically. Playback is attempted unmuted as soon as the
-   page loads, so phones/browsers that allow autoplay (some
-   Android Chrome and in-app browsers do) start the song with
-   no tap at all. Browsers may block sound before any tap —
-   iPhone Safari and many Android WebViews do — so if the load
-   attempt is refused, the guest's very first touch, click,
-   key press or scroll anywhere (the seal tap included) calls
-   play() again synchronously inside that gesture, which is
-   the permission those browsers require; no extra "tap for
-   music" step. A strong gesture (touchend/click) always
-   re-calls play() even if an earlier attempt is still
-   pending, so a refused autoplay attempt can never swallow
-   the real tap. The
+   automatically. The song is only preloaded silently on page
+   load — it must NOT play before the invite is opened, so
+   there is no autoplay on load and no first-touch-anywhere
+   start. Only tapping the FA seal starts it: that tap calls
+   play() synchronously inside the seal tap (touchend, then
+   click), which is the permission iPhone Safari and Android
+   Chrome/WhatsApp/imo WebViews require, so the music starts
+   automatically as the seal breaks with no extra "tap for
+   music" step. The
    iOS-only audioSession is feature-checked so it can never
    break Android. A watchdog checks the song is really
    advancing: the pulsing gold "Tap for music" pill is held
@@ -810,7 +808,9 @@ function switchMusicFormat(fromGesture){
 try{song.volume=MUSIC_VOLUME;}catch(e){}
 setPlaybackAudioSession();
 try{song.load();}catch(e){}
-  if(!musicMuted&&!songFinished())playSongNow(false,fromGesture);
+  /* A preload error before the seal only swaps the format
+     silently; playback starts solely from the seal tap. */
+  if(openingStarted&&!musicMuted&&!songFinished())playSongNow(false,fromGesture);
   return true;
 }
 function armWatchdog(){
@@ -834,6 +834,12 @@ function armWatchdog(){
   });
 }
 function playSongNow(fromPillTap,fromGesture){
+  /* Hard rule: no music before the seal opens. Every play path
+     (seal tap, post-seal retries, format fallback, music
+     button) funnels through here, and openingStarted is set
+     only by the seal tap, so nothing can start the song on
+     load or on a touch anywhere else. */
+  if(!openingStarted)return;
   if(songProgressed&&isPlaying())return;
   if(songFinished()){try{song.currentTime=0;}catch(e){}songProgressed=false;} /* fresh tap may replay once */
   setPlaybackAudioSession();
@@ -872,15 +878,16 @@ function startMusic(fromGesture){playSongNow(false,fromGesture);}
    download until the tap — the small Android copy, watchdog
    and pill cover that wait. */
 try{song.load();}catch(e){}
-/* Automatic attempts: unmuted on page load, whenever enough of
-   the song has loaded, when the tab becomes visible again, and
-   as the seal breaks, the envelope opens, at the greeting and
-   on the first page. Never restarts a finished song (once
-   only) and never overrides a guest who muted it. If the
-   browser blocks sound before any tap, these attempts are
-   refused silently and the first guest gesture below starts
-   the song instead. */
+/* Post-seal retries only: after the guest has tapped the FA
+   seal, the song is retried as the seal shatters, as the
+   envelope opens, at the greeting, on the first page, when
+   enough of it has loaded, and when the tab becomes visible
+   again — in case the seal-tap attempt raced the download.
+   Before the seal tap this does nothing: no autoplay on load,
+   no start on first touch anywhere. Never restarts a finished
+   song (once only) and never overrides a guest who muted it. */
 function tryAutoStartMusic(){
+  if(!openingStarted)return; /* seal not tapped yet: stay silent */
   if(songProgressed||songFinished()||musicMuted)return;
   autoPlayAttempts++;
   playSongNow(); /* unmuted, full volume */
@@ -888,13 +895,6 @@ function tryAutoStartMusic(){
 document.addEventListener("visibilitychange",function(){
   if(!document.hidden)tryAutoStartMusic();
 });
-/* Play automatically on load, unmuted, on iOS and Android
-   alike: immediate attempt now, again when the page finishes
-   loading and when it is shown (e.g. back from WhatsApp/imo),
-   in case the first attempt raced the download. */
-tryAutoStartMusic();
-window.addEventListener("load",tryAutoStartMusic);
-window.addEventListener("pageshow",tryAutoStartMusic);
 song.addEventListener("playing",function(){
   songProgressed=true;playbackBlocked=false;clearWatchdogs();
   musicButtonState();
@@ -920,6 +920,7 @@ song.addEventListener("error",function(){
   }
 });
 document.getElementById("musicButton").addEventListener("click",function(){
+  if(!openingStarted)return; /* only the seal tap starts the music */
   if(songProgressed&&isPlaying()){
     musicMuted=!musicMuted;song.muted=musicMuted;musicButtonState();return;
   }
@@ -931,40 +932,10 @@ document.getElementById("musicButton").addEventListener("click",function(){
   }
   playSongNow(true,true); /* same start, synchronously from this tap */
 });
-/* If autoplay on load was blocked (browsers may block sound
-   before any tap), the guest's first interaction anywhere —
-   touch, click, key press or scroll, on the envelope, the
-   language switch, the seal, anything — starts the song
-   synchronously inside that gesture, before the seal even
-   opens. Strong gestures (touchend/click/keydown, the events
-   iOS Safari and Android WebViews count as media permission)
-   always call play() again even if an earlier attempt is
-   pending; weaker ones (touchstart/pointerdown/scroll/wheel)
-   are throttled so they never spam play() while a load is in
-   flight. The gold "Tap for music" pill still appears only
-   if playback is truly still blocked several seconds after
-   the seal tap (see musicButtonState). */
-function startSongOnInteraction(event,strong){
-  /* Never for the music button itself: its own click starts the
-     song, and an earlier start would make that click read as
-     a mute. */
-  if(event&&event.target&&event.target.closest&&event.target.closest("#musicButton"))return;
-  if(songProgressed||songFinished()||musicMuted)return;
-  if(!firstGestureAt)firstGestureAt=Date.now();
-  if(!strong){
-    if(playPending||Date.now()-lastWeakAttemptAt<1200)return;
-    lastWeakAttemptAt=Date.now();
-  }
-  playSongNow(false,!!strong);
-}
-document.addEventListener("touchend",function(e){startSongOnInteraction(e,true);},{capture:true,passive:true});
-document.addEventListener("click",function(e){startSongOnInteraction(e,true);},true);
-document.addEventListener("keydown",function(e){startSongOnInteraction(e,true);},true);
-document.addEventListener("touchstart",function(e){startSongOnInteraction(e,false);},{capture:true,passive:true});
-document.addEventListener("pointerdown",function(e){startSongOnInteraction(e,false);},{capture:true,passive:true});
-document.addEventListener("touchmove",function(e){startSongOnInteraction(e,false);},{capture:true,passive:true});
-document.addEventListener("wheel",function(e){startSongOnInteraction(e,false);},{capture:true,passive:true});
-scenesScroll.addEventListener("scroll",function(e){startSongOnInteraction(e,false);},{passive:true});
+/* No first-touch-anywhere start: touching, clicking, scrolling
+   or pressing a key anywhere other than the FA seal never
+   starts the music. Only the seal tap does (see
+   sealTapStartMusic/openEnvelope below). */
 window.__inviteAudioState=function(){
   return{htmlPaused:song.paused,htmlTime:song.currentTime,muted:musicMuted,ended:songFinished(),src:song.currentSrc||song.src,format:currentMusicFormat().src,formats:MUSIC_FORMATS.map(function(f){return f.src;}),playPending:playPending,readyState:song.readyState,networkState:song.networkState,error:song.error?song.error.code:null,volume:song.volume,duration:song.duration,playAttempts:playAttempts,autoPlayAttempts:autoPlayAttempts,openingStarted:openingStarted,playbackBlocked:playbackBlocked,songProgressed:songProgressed,needsTap:document.getElementById("musicButton").classList.contains("needs-tap"),openingStartedAt:openingStartedAt,firstGestureAt:firstGestureAt,lastPlayError:lastPlayError};
 };
@@ -1036,7 +1007,8 @@ function showShards(){
 /* Opening timeline (from the guest tapping the FA seal — the
    animated pointing finger shows them where; no auto-open):
    0.0s song is attempted automatically, unmuted, as the seal
-        breaks (preloaded from page load; retried as the seal
+        breaks (preloaded silently from page load, never
+        played before this tap; retried as the seal
         shatters, as the envelope opens, at the greeting and on
         the first page — only if the browser blocks every
         automatic attempt does the gold "Tap for music" pill
