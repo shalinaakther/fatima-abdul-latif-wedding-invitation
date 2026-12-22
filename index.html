@@ -2,15 +2,55 @@
 <!-- translate="no" + the google notranslate meta + class="notranslate"
      stop phones (Chrome / WhatsApp / imo in-app browsers) from
      auto-translating the page, which mangled the English names and
-     wording while leaving the Bangla untouched. Guests choose
-     English / বাংলা / عربي with the invitation's own switcher. -->
+     wording while leaving the Bangla untouched. Instead the
+     invitation itself opens in the guest's phone language
+     (Bangla for bn phones, Arabic for ar phones, English
+     otherwise — see the detection script below), and guests can
+     still change English / বাংলা / عربي anytime with the
+     invitation's own switcher. -->
 <html lang="en" translate="no" class="notranslate">
 <head>
-<meta charset="utf-8"><meta property="og:title" content="Fatima & Abdul Latif Wedding Invitation"><meta property="og:description" content="Friday 1 January 2027, 8:00 PM, Istirahat Fakhama Nizwa. Tap to open."><meta property="og:image" content="https://shalinaakther.github.io/fatima-abdul-latif-wedding-invitation/preview.jpg?v=9"><meta property="og:type" content="website">
+<meta charset="utf-8"><meta property="og:title" content="Fatima & Abdul Latif Wedding Invitation"><meta property="og:description" content="Friday 1 January 2027, 8:00 PM, Istirahat Fakhama Nizwa. Tap to open."><meta property="og:image" content="https://shalinaakther.github.io/fatima-abdul-latif-wedding-invitation/preview.jpg?v=10"><meta property="og:type" content="website">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#2a0a10">
+<script>
+/* Open in the guest's own phone language, so Bangla guests see
+   Bangla and Arabic guests see Arabic straight away instead of
+   having to find the switcher first: scan the phone/browser's
+   preferred languages (navigator.languages, falling back to
+   navigator.language) and take the first Bangla (bn) or Arabic
+   (ar) found; everyone else opens in English. This only picks
+   the starting language — the EN / বাংলা / عربي switcher still
+   lets every guest change it, and nothing here re-translates
+   the page (translate="no" above stays in force). Runs in the
+   head, before anything paints, and flags a non-English start
+   so the envelope hint and switcher stay hidden until setLang()
+   has put the right words in — no flash of English first. */
+(function(){
+  var langs=[];
+  try{
+    langs=(navigator.languages&&navigator.languages.length)
+      ?navigator.languages:[navigator.language];
+  }catch(e){}
+  var initial="en";
+  for(var i=0;i<langs.length;i++){
+    var primary=String(langs[i]||"").toLowerCase().split(/[-_]/)[0];
+    if(primary==="bn"||primary==="ar"){initial=primary;break;}
+  }
+  window.__inviteInitialLang=initial;
+  document.documentElement.lang=initial;
+  if(initial!=="en"){
+    document.documentElement.setAttribute("data-pending-lang",initial);
+    /* Safety net: never leave the hint/switcher hidden if the
+       main script somehow fails to run. */
+    setTimeout(function(){
+      document.documentElement.removeAttribute("data-pending-lang");
+    },3000);
+  }
+})();
+</script>
 <link rel="icon" href="data:,">
 <title>Fatima &amp; Abdul Latif – Wedding Invitation</title>
 <meta name="description" content="You are warmly invited. Tap to open your invitation.">
@@ -355,7 +395,14 @@ a{color:inherit;text-decoration:none}
 @keyframes arrow-down{0%,100%{transform:translateY(-2px);opacity:.5}50%{transform:translateY(4px);opacity:1}}
 .scroll-cue .scroll-arrows{gap:.12rem}
 .scroll-cue .scroll-arrows svg{width:1.4rem;height:1.4rem}
-.lang-switch{position:absolute;z-index:10;top:calc(1rem + env(safe-area-inset-top,0px));left:50%;display:flex;padding:3px;translate:-50%;border:1px solid color-mix(in oklab,var(--gold) 70%,transparent);border-radius:999px;background:color-mix(in oklab,var(--wine-deep) 78%,transparent);backdrop-filter:blur(6px);font-family:"Cormorant Garamond","Noto Serif Bengali",Amiri,serif}
+.lang-switch{position:absolute;z-index:10;top:calc(1rem + env(safe-area-inset-top,0px));left:50%;display:flex;padding:3px;translate:-50%;border:1px solid color-mix(in oklab,var(--gold) 70%,transparent);border-radius:999px;background:color-mix(in oklab,var(--wine-deep) 78%,transparent);backdrop-filter:blur(6px);font-family:"Cormorant Garamond","Noto Serif Bengali",Amiri,serif;transition:opacity .4s ease}
+/* While a Bangla/Arabic phone's starting language is being put
+   in (data-pending-lang, set by the head detection script), the
+   only words visible before the seal opens — the envelope hint
+   and the switcher — stay hidden, so guests never see a flash
+   of English first. setLang() removes the flag once the right
+   language is in place and they fade in. */
+html[data-pending-lang] .envelope-hint,html[data-pending-lang] .lang-switch{opacity:0}
 .lang-switch button{min-height:2.4rem;padding:0 .95rem;border-radius:999px;color:var(--gold-light);font-size:.95rem;font-weight:600;transition:background .3s,color .3s}
 .lang-switch button[aria-pressed="true"]{background-image:var(--gradient-gold);color:var(--wine-deep)}
 .music-btn{position:absolute;z-index:30;top:calc(1rem + env(safe-area-inset-top,0px));right:1rem;display:flex;align-items:center;justify-content:center;width:2.75rem;height:2.75rem;border:1px solid color-mix(in oklab,var(--gold) 60%,transparent);border-radius:50%;background:color-mix(in oklab,var(--wine-deep) 70%,transparent);color:var(--gold-light);backdrop-filter:blur(6px)}
@@ -644,6 +691,9 @@ function setLang(lang){
     el.classList.add("notranslate");
   });
   document.querySelectorAll(".lang-switch button").forEach(function(btn){btn.setAttribute("aria-pressed",btn.dataset.lang===lang?"true":"false");});
+  /* Right language is in place: reveal the envelope hint and
+     switcher if they were held back for a Bangla/Arabic start. */
+  document.documentElement.removeAttribute("data-pending-lang");
   tickCountdown();
 }
 document.querySelectorAll(".lang-switch button").forEach(function(btn){btn.addEventListener("click",function(){setLang(btn.dataset.lang);});});
@@ -1221,7 +1271,12 @@ sealButton.addEventListener("click",openEnvelope);
   }
   requestAnimationFrame(frame);
 })();
-setLang("en");
+/* Start in the guest's phone language, detected in the head
+   from navigator.languages/language (bn -> Bangla, ar ->
+   Arabic, otherwise English). After this one starting choice
+   the switcher is in charge: tapping EN / বাংলা / عربي changes
+   the language and nothing switches it back. */
+setLang(I18N[window.__inviteInitialLang]?window.__inviteInitialLang:"en");
 </script>
 </body>
 </html>
