@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta property="og:title" content="Fatima & Abdul Latif Wedding Invitation"><meta property="og:description" content="Friday 1 January 2027, 8:00 PM, Istirahat Fakhama Nizwa. Tap to open."><meta property="og:image" content="https://shalinaakther.github.io/fatima-abdul-latif-wedding-invitation/preview.jpg?v=5"><meta property="og:type" content="website">
+<meta charset="utf-8"><meta property="og:title" content="Fatima & Abdul Latif Wedding Invitation"><meta property="og:description" content="Friday 1 January 2027, 8:00 PM, Istirahat Fakhama Nizwa. Tap to open."><meta property="og:image" content="https://shalinaakther.github.io/fatima-abdul-latif-wedding-invitation/preview.jpg?v=6"><meta property="og:type" content="website">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#2a0a10">
@@ -553,9 +553,9 @@ a{color:inherit;text-decoration:none}
 
   <canvas id="ambience" aria-hidden="true"></canvas>
   <!-- No src here: the script picks the copy this phone can play
-       (Ogg/Opus on Android, M4A then MP3 on iPhone) and preloads
-       it unmuted, ready for the seal tap itself to start it. -->
-  <audio id="song" preload="auto" playsinline webkit-playsinline></audio>
+       (Ogg/Opus on Android, M4A then MP3 on iPhone), preloads it
+       unmuted and tries to play it automatically on load. -->
+  <audio id="song" preload="auto" autoplay playsinline webkit-playsinline></audio>
 
   <div class="lang-switch" role="group" aria-label="Language">
     <button type="button" lang="en" data-lang="en" aria-pressed="true">EN</button>
@@ -680,13 +680,19 @@ if("IntersectionObserver" in window){
    Ogg). canPlayType picks only
    formats the guest's browser says it can play, and if one
    copy fails to load or stalls, the next copy is tried
-   automatically. Playback starts synchronously inside the seal
-   tap itself, on touchend and click ONLY: iPhone Safari and
-   Android WebViews count those as the user gesture media
-   playback requires, while an earlier pointerdown/touchstart
-   attempt is refused on iOS and can leave a pending play()
-   that swallows the real tap — that was why iOS guests were
-   asked to tap again for music. The
+   automatically. Playback is attempted unmuted as soon as the
+   page loads, so phones/browsers that allow autoplay (some
+   Android Chrome and in-app browsers do) start the song with
+   no tap at all. Browsers may block sound before any tap —
+   iPhone Safari and many Android WebViews do — so if the load
+   attempt is refused, the guest's very first touch, click,
+   key press or scroll anywhere (the seal tap included) calls
+   play() again synchronously inside that gesture, which is
+   the permission those browsers require; no extra "tap for
+   music" step. A strong gesture (touchend/click) always
+   re-calls play() even if an earlier attempt is still
+   pending, so a refused autoplay attempt can never swallow
+   the real tap. The
    iOS-only audioSession is feature-checked so it can never
    break Android. A watchdog checks the song is really
    advancing: the pulsing gold "Tap for music" pill is held
@@ -707,6 +713,7 @@ function markOpeningStarted(){
 var song=document.getElementById("song"),musicMuted=false;
 var MUSIC_VOLUME=1;
 var playAttempts=0,autoPlayAttempts=0,lastPlayError=null;
+var firstGestureAt=0,lastWeakAttemptAt=0;
 var playbackBlocked=false,songProgressed=false;
 var watchdogTimers=[];
 var playPending=false;
@@ -770,7 +777,7 @@ function switchMusicFormat(fromGesture){
 try{song.volume=MUSIC_VOLUME;}catch(e){}
 setPlaybackAudioSession();
 try{song.load();}catch(e){}
-  if(openingStarted&&!musicMuted)playSongNow(false,fromGesture);
+  if(!musicMuted&&!songFinished())playSongNow(false,fromGesture);
   return true;
 }
 function armWatchdog(){
@@ -832,19 +839,29 @@ function startMusic(fromGesture){playSongNow(false,fromGesture);}
    download until the tap — the small Android copy, watchdog
    and pill cover that wait. */
 try{song.load();}catch(e){}
-/* Automatic retries after the seal tap: as the seal breaks, the
-   envelope opens, at the greeting and on the first page, plus
-   whenever enough of the song has loaded. Never restarts a
-   finished song (once only) and never overrides a guest who
-   muted it. */
+/* Automatic attempts: unmuted on page load, whenever enough of
+   the song has loaded, when the tab becomes visible again, and
+   as the seal breaks, the envelope opens, at the greeting and
+   on the first page. Never restarts a finished song (once
+   only) and never overrides a guest who muted it. If the
+   browser blocks sound before any tap, these attempts are
+   refused silently and the first guest gesture below starts
+   the song instead. */
 function tryAutoStartMusic(){
-  if(!openingStarted||songProgressed||songFinished()||musicMuted)return;
+  if(songProgressed||songFinished()||musicMuted)return;
   autoPlayAttempts++;
   playSongNow(); /* unmuted, full volume */
 }
 document.addEventListener("visibilitychange",function(){
   if(!document.hidden)tryAutoStartMusic();
 });
+/* Play automatically on load, unmuted, on iOS and Android
+   alike: immediate attempt now, again when the page finishes
+   loading and when it is shown (e.g. back from WhatsApp/imo),
+   in case the first attempt raced the download. */
+tryAutoStartMusic();
+window.addEventListener("load",tryAutoStartMusic);
+window.addEventListener("pageshow",tryAutoStartMusic);
 song.addEventListener("playing",function(){
   songProgressed=true;playbackBlocked=false;clearWatchdogs();
   musicButtonState();
@@ -881,23 +898,42 @@ document.getElementById("musicButton").addEventListener("click",function(){
   }
   playSongNow(true,true); /* same start, synchronously from this tap */
 });
-/* If the first start was blocked, the next tap anywhere (scroll
-   touch, language, anything) starts the song, synchronously
-   inside that tap. Only touchend and click are wired — the
-   events iOS Safari and Android WebViews count as the media
-   user gesture; pointerdown/touchstart attempts are refused
-   on iOS and must not poison the real tap. */
-function retrySongOnTap(event){
+/* If autoplay on load was blocked (browsers may block sound
+   before any tap), the guest's first interaction anywhere —
+   touch, click, key press or scroll, on the envelope, the
+   language switch, the seal, anything — starts the song
+   synchronously inside that gesture, before the seal even
+   opens. Strong gestures (touchend/click/keydown, the events
+   iOS Safari and Android WebViews count as media permission)
+   always call play() again even if an earlier attempt is
+   pending; weaker ones (touchstart/pointerdown/scroll/wheel)
+   are throttled so they never spam play() while a load is in
+   flight. The gold "Tap for music" pill still appears only
+   if playback is truly still blocked several seconds after
+   the seal tap (see musicButtonState). */
+function startSongOnInteraction(event,strong){
   /* Never for the music button itself: its own click starts the
-     song, and a pointerdown start would make that click read as
+     song, and an earlier start would make that click read as
      a mute. */
-  if(event.target&&event.target.closest&&event.target.closest("#musicButton"))return;
-  if(openingStarted&&!songProgressed&&!songFinished()&&!musicMuted)playSongNow(false,true);
+  if(event&&event.target&&event.target.closest&&event.target.closest("#musicButton"))return;
+  if(songProgressed||songFinished()||musicMuted)return;
+  if(!firstGestureAt)firstGestureAt=Date.now();
+  if(!strong){
+    if(playPending||Date.now()-lastWeakAttemptAt<1200)return;
+    lastWeakAttemptAt=Date.now();
+  }
+  playSongNow(false,!!strong);
 }
-document.addEventListener("touchend",retrySongOnTap,{capture:true,passive:true});
-document.addEventListener("click",retrySongOnTap,true);
+document.addEventListener("touchend",function(e){startSongOnInteraction(e,true);},{capture:true,passive:true});
+document.addEventListener("click",function(e){startSongOnInteraction(e,true);},true);
+document.addEventListener("keydown",function(e){startSongOnInteraction(e,true);},true);
+document.addEventListener("touchstart",function(e){startSongOnInteraction(e,false);},{capture:true,passive:true});
+document.addEventListener("pointerdown",function(e){startSongOnInteraction(e,false);},{capture:true,passive:true});
+document.addEventListener("touchmove",function(e){startSongOnInteraction(e,false);},{capture:true,passive:true});
+document.addEventListener("wheel",function(e){startSongOnInteraction(e,false);},{capture:true,passive:true});
+scenesScroll.addEventListener("scroll",function(e){startSongOnInteraction(e,false);},{passive:true});
 window.__inviteAudioState=function(){
-  return{htmlPaused:song.paused,htmlTime:song.currentTime,muted:musicMuted,ended:songFinished(),src:song.currentSrc||song.src,format:currentMusicFormat().src,formats:MUSIC_FORMATS.map(function(f){return f.src;}),playPending:playPending,readyState:song.readyState,networkState:song.networkState,error:song.error?song.error.code:null,volume:song.volume,duration:song.duration,playAttempts:playAttempts,autoPlayAttempts:autoPlayAttempts,openingStarted:openingStarted,playbackBlocked:playbackBlocked,songProgressed:songProgressed,needsTap:document.getElementById("musicButton").classList.contains("needs-tap"),openingStartedAt:openingStartedAt,lastPlayError:lastPlayError};
+  return{htmlPaused:song.paused,htmlTime:song.currentTime,muted:musicMuted,ended:songFinished(),src:song.currentSrc||song.src,format:currentMusicFormat().src,formats:MUSIC_FORMATS.map(function(f){return f.src;}),playPending:playPending,readyState:song.readyState,networkState:song.networkState,error:song.error?song.error.code:null,volume:song.volume,duration:song.duration,playAttempts:playAttempts,autoPlayAttempts:autoPlayAttempts,openingStarted:openingStarted,playbackBlocked:playbackBlocked,songProgressed:songProgressed,needsTap:document.getElementById("musicButton").classList.contains("needs-tap"),openingStartedAt:openingStartedAt,firstGestureAt:firstGestureAt,lastPlayError:lastPlayError};
 };
 
 /* Seal cracks, shards and sparks */
