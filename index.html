@@ -10,7 +10,7 @@
      invitation's own switcher. -->
 <html lang="en" translate="no" class="notranslate">
 <head>
-<meta charset="utf-8"><meta property="og:title" content="Fatima & Abdul Latif Wedding Invitation"><meta property="og:image" content="https://shalinaakther.github.io/fatima-abdul-latif-wedding-invitation/preview.jpg?v=14">
+<meta charset="utf-8"><meta property="og:title" content="Fatima & Abdul Latif Wedding Invitation"><meta property="og:image" content="https://shalinaakther.github.io/fatima-abdul-latif-wedding-invitation/preview.jpg?v=15">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -609,8 +609,9 @@ html[data-pending-lang] .envelope-hint,html[data-pending-lang] .lang-switch{opac
        it silently. It must NOT play before the invite is opened:
        no autoplay on load and no first-touch-anywhere start.
        Only tapping the FA seal starts the music. Once started
-       it loops and repeats continuously, remaining until the
-       guest leaves the link. -->
+       it loops continuously while the guest is viewing the
+       invitation; it pauses the moment the invitation goes
+       into the background and resumes when the guest returns. -->
   <audio id="song" preload="auto" loop playsinline webkit-playsinline></audio>
 
   <div class="lang-switch notranslate" translate="no" role="group" aria-label="Language">
@@ -756,9 +757,13 @@ if("IntersectionObserver" in window){
 
 /* Music: Jashn-E-Bahaaraa, supplied by Shalina (all previous songs
    removed; this is the only music in the invite). Once the
-   seal tap starts it, the song loops and repeats continuously
-   (loop=true) and remains playing until the guest leaves the
-   link — it never stops after one play.
+   seal tap starts it, the song loops continuously (loop=true)
+   while the guest is viewing the invitation — it never stops
+   after one play, but it pauses the moment the invitation goes
+   into the background (tab hidden, pagehide, or window blur,
+   e.g. switching app or locking the phone) and resumes only
+   when the guest returns to the visible invitation, and only
+   if they have not muted it.
    The same song is kept in three small copies so every guest
    phone can play it: Ogg/Opus first on Android (Chrome and the
    WhatsApp/imo in-app browsers play it natively and it is the
@@ -792,7 +797,12 @@ function markOpeningStarted(){
   setTimeout(musicButtonState,MUSIC_PILL_DELAY+60);
 }
 var song=document.getElementById("song"),musicMuted=false;
-try{song.loop=true;}catch(e){} /* repeat until the guest leaves */
+/* True while the invitation is outside the guest's view
+   (hidden tab, pagehide, or blurred window): the song is
+   paused then, and every play path refuses to start it until
+   the guest returns to the visible invitation. */
+var musicInBackground=false;
+try{song.loop=true;}catch(e){} /* loop while the guest is viewing */
 var MUSIC_VOLUME=1;
 var playAttempts=0,autoPlayAttempts=0,lastPlayError=null;
 var firstGestureAt=0,lastWeakAttemptAt=0;
@@ -865,11 +875,11 @@ try{song.load();}catch(e){}
   return true;
 }
 function armWatchdog(){
-  if(!openingStarted||watchdogTimers.length)return; /* retries must not push the checks back */
+  if(!openingStarted||musicInBackground||document.hidden||watchdogTimers.length)return; /* retries must not push the checks back */
   var startedAt=song.currentTime;
   [6000,11000,18000].forEach(function(delay){
     watchdogTimers.push(setTimeout(function(){
-      if(!openingStarted||musicMuted||songFinished())return;
+      if(!openingStarted||musicInBackground||document.hidden||musicMuted||songFinished())return;
       if(!song.paused||song.currentTime>startedAt+0.15||songProgressed){
         songProgressed=true;playbackBlocked=false;clearWatchdogs();musicButtonState();return;
       }
@@ -890,8 +900,8 @@ function playSongNow(fromPillTap,fromGesture){
      button) funnels through here, and openingStarted is set
      only by the seal tap, so nothing can start the song on
      load or on a touch anywhere else. */
-  if(!openingStarted)return;
-  try{song.loop=true;}catch(e){} /* always repeat until the guest leaves */
+  if(!openingStarted||musicInBackground||document.hidden)return; /* never play in the background */
+  try{song.loop=true;}catch(e){} /* loop while the guest is viewing */
   if(songProgressed&&isPlaying())return;
   if(songFinished()){try{song.currentTime=0;}catch(e){}songProgressed=false;} /* fallback restart if a browser ignored loop */
   setPlaybackAudioSession();
@@ -933,22 +943,51 @@ try{song.load();}catch(e){}
 /* Post-seal retries only: after the guest has tapped the FA
    seal, the song is retried as the seal shatters, as the
    envelope opens, at the greeting, on the first page, when
-   enough of it has loaded, and when the tab becomes visible
-   again — in case the seal-tap attempt raced the download or
-   the phone paused it while the guest was away. The song
-   loops continuously until the guest leaves the link; before
+   enough of it has loaded, and when the guest returns to the
+   visible invitation — in case the seal-tap attempt raced the
+   download. The song loops continuously while the guest is
+   viewing, pauses in the background, and resumes on return;
+   before
    the seal tap this does nothing (no autoplay on load, no
    start on first touch anywhere), and it never overrides a
    guest who muted it. */
 function tryAutoStartMusic(){
   if(!openingStarted)return; /* seal not tapped yet: stay silent */
+  if(musicInBackground||document.hidden)return; /* silent in the background */
   if(musicMuted||isPlaying())return;
   autoPlayAttempts++;
   playSongNow(); /* unmuted, full volume */
 }
+/* Song only inside the invitation while it is visible: pause
+   it the moment the guest leaves the view — tab/app hidden
+   (visibilitychange), page put away (pagehide), or window
+   losing focus (blur, e.g. switching app, opening Maps or the
+   dialler, locking the phone) — and resume looping only when
+   the guest returns to the visible invitation (visible again,
+   pageshow, or focus), and only if they have not muted it.
+   Pausing clears the watchdogs so no retry can restart the
+   song while the guest is away. */
+function pauseMusicForBackground(){
+  musicInBackground=true;
+  clearWatchdogs();
+  playPending=false;
+  try{song.pause();}catch(e){}
+  musicButtonState();
+}
+function resumeMusicFromBackground(){
+  if(document.hidden)return; /* still away: stay silent */
+  musicInBackground=false;
+  if(!openingStarted||musicMuted){musicButtonState();return;}
+  tryAutoStartMusic(); /* resume looping; a muted guest stays silent */
+}
 document.addEventListener("visibilitychange",function(){
-  if(!document.hidden)tryAutoStartMusic();
+  if(document.hidden)pauseMusicForBackground();
+  else resumeMusicFromBackground();
 });
+window.addEventListener("pagehide",pauseMusicForBackground);
+window.addEventListener("blur",pauseMusicForBackground);
+window.addEventListener("pageshow",resumeMusicFromBackground);
+window.addEventListener("focus",resumeMusicFromBackground);
 song.addEventListener("playing",function(){
   songProgressed=true;playbackBlocked=false;clearWatchdogs();
   musicButtonState();
@@ -965,9 +1004,10 @@ song.addEventListener("waiting",function(){
 song.addEventListener("pause",musicButtonState);
 song.addEventListener("ended",function(){
   /* loop=true means this should never fire; if an in-app
-     browser ignores loop, restart the song so it remains
-     until the guest leaves, keeping their mute choice. */
-  if(!openingStarted){musicButtonState();return;}
+     browser ignores loop, restart the song so it keeps
+     looping while the guest is viewing — never in the
+     background (returning resumes it from the start). */
+  if(!openingStarted||musicInBackground||document.hidden){musicButtonState();return;}
   try{song.loop=true;song.currentTime=0;}catch(e){}
   var restart=null;
   try{restart=song.play();}catch(e){lastPlayError=String(e&&e.name||e);}
@@ -1001,7 +1041,7 @@ document.getElementById("musicButton").addEventListener("click",function(){
    starts the music. Only the seal tap does (see
    sealTapStartMusic/openEnvelope below). */
 window.__inviteAudioState=function(){
-  return{htmlPaused:song.paused,htmlTime:song.currentTime,muted:musicMuted,loop:!!song.loop,ended:songFinished(),src:song.currentSrc||song.src,format:currentMusicFormat().src,formats:MUSIC_FORMATS.map(function(f){return f.src;}),playPending:playPending,readyState:song.readyState,networkState:song.networkState,error:song.error?song.error.code:null,volume:song.volume,duration:song.duration,playAttempts:playAttempts,autoPlayAttempts:autoPlayAttempts,openingStarted:openingStarted,playbackBlocked:playbackBlocked,songProgressed:songProgressed,needsTap:document.getElementById("musicButton").classList.contains("needs-tap"),openingStartedAt:openingStartedAt,firstGestureAt:firstGestureAt,lastPlayError:lastPlayError};
+  return{htmlPaused:song.paused,htmlTime:song.currentTime,muted:musicMuted,loop:!!song.loop,ended:songFinished(),src:song.currentSrc||song.src,format:currentMusicFormat().src,formats:MUSIC_FORMATS.map(function(f){return f.src;}),playPending:playPending,readyState:song.readyState,networkState:song.networkState,error:song.error?song.error.code:null,volume:song.volume,duration:song.duration,playAttempts:playAttempts,autoPlayAttempts:autoPlayAttempts,openingStarted:openingStarted,inBackground:musicInBackground,hidden:document.hidden,playbackBlocked:playbackBlocked,songProgressed:songProgressed,needsTap:document.getElementById("musicButton").classList.contains("needs-tap"),openingStartedAt:openingStartedAt,firstGestureAt:firstGestureAt,lastPlayError:lastPlayError};
 };
 
 /* Seal cracks, shards and sparks */
